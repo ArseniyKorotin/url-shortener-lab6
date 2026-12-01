@@ -1,0 +1,294 @@
+openapi: 3.0.3
+info:
+  title: URL Shortener API
+  version: 1.0.0
+  description: REST API для сервісу скорочення посилань, спроєктований за підходом design-first.
+  contact:
+    name: Student Lab 6
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: http://localhost:8080
+    description: Локальний сервер розробки (Docker)
+
+security: []
+
+tags:
+  - name: Links
+    description: Керування скороченими посиланнями
+  - name: Redirect
+    description: Перенаправлення користувачів за коротким кодом
+  - name: System
+    description: Службові ендпоінти моніторингу
+
+paths:
+  /health:
+    get:
+      tags:
+        - System
+      summary: Перевірка працездатності сервера та підключення до БД
+      operationId: getHealth
+      responses:
+        '200':
+          description: Сервер і база даних працюють коректно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+        '503':
+          description: База даних недоступна
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/links:
+    post:
+      tags:
+        - Links
+      summary: Створити нове коротке посилання
+      operationId: createLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLinkRequest'
+      responses:
+        '201':
+          description: Коротке посилання успішно створено
+          headers:
+            Location:
+              description: Повна коротка адреса створеного посилання
+              schema:
+                type: string
+                format: uri
+                example: http://localhost:8080/aB3xK9
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+    get:
+      tags:
+        - Links
+      summary: Отримати перелік усіх скорочених посилань
+      operationId: listLinks
+      responses:
+        '200':
+          description: Список усіх збережених посилань
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Link'
+
+  /api/links/{code}:
+    parameters:
+      - $ref: '#/components/parameters/CodeParam'
+    get:
+      tags:
+        - Links
+      summary: Отримати детальну інформацію про одне посилання
+      operationId: getLinkByCode
+      responses:
+        '200':
+          description: Інформація про коротке посилання
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    patch:
+      tags:
+        - Links
+      summary: Змінити оригінальну URL-адресу для існуючого короткого посилання
+      operationId: updateLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLinkRequest'
+      responses:
+        '200':
+          description: Цільову адресу успішно оновлено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Links
+      summary: Видалити коротке посилання
+      operationId: deleteLink
+      responses:
+        '204':
+          description: Посилання успішно видалено
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /{code}:
+    parameters:
+      - $ref: '#/components/parameters/CodeParam'
+    get:
+      tags:
+        - Redirect
+      summary: Перейти за коротким посиланням на оригінальну сторінку
+      operationId: redirectByCode
+      responses:
+        '302':
+          description: Тимчасове перенаправлення на оригінальний URL із підрахунком переходу
+          headers:
+            Location:
+              description: Оригінальна цільова URL-адреса
+              schema:
+                type: string
+                format: uri
+                example: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/302
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  parameters:
+    CodeParam:
+      name: code
+      in: path
+      required: true
+      description: Унікальний короткий код або власний alias посилання (3–32 символи латиниці, цифр, дефіс або підкреслення)
+      schema:
+        type: string
+        pattern: '^[a-zA-Z0-9_-]{3,32}$'
+        example: aB3xK9
+
+  schemas:
+    CreateLinkRequest:
+      type: object
+      required:
+        - originalUrl
+      properties:
+        originalUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Довга URL-адреса (підтримуються лише протоколи http та https)
+          example: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/302
+        alias:
+          type: string
+          pattern: '^[a-zA-Z0-9_-]{3,32}$'
+          description: Бажаний власний короткий код (необов'язково)
+          example: mdn-302
+
+    UpdateLinkRequest:
+      type: object
+      required:
+        - originalUrl
+      properties:
+        originalUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Нова довга URL-адреса (лише http або https)
+          example: https://developer.mozilla.org/en-US/docs/Web/HTTP
+
+    Link:
+      type: object
+      required:
+        - code
+        - originalUrl
+        - shortUrl
+        - clicks
+        - createdAt
+      properties:
+        code:
+          type: string
+          description: Унікальний короткий код
+          example: aB3xK9
+        originalUrl:
+          type: string
+          format: uri
+          description: Оригінальна довга URL-адреса
+          example: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/302
+        shortUrl:
+          type: string
+          format: uri
+          description: Повна коротка адреса для переходу
+          example: http://localhost:8080/aB3xK9
+        clicks:
+          type: integer
+          minimum: 0
+          description: Кількість переходів за коротким посиланням
+          example: 4
+        createdAt:
+          type: string
+          format: date-time
+          description: Дата та час створення посилання (ISO 8601)
+          example: '2026-12-01T13:45:00.000Z'
+
+    HealthStatus:
+      type: object
+      required:
+        - status
+        - database
+      properties:
+        status:
+          type: string
+          example: ok
+        database:
+          type: string
+          example: connected
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Машинозчитуваний код помилки
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              description: Людинозчитуваний опис помилки
+              example: Invalid URL format. Only http and https URLs are allowed.
+
+  responses:
+    BadRequest:
+      description: Некоректні вхідні дані або формат параметра
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Коротке посилання не знайдено
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Запропонований alias уже зайнятий
